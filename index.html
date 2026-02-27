@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Parking GTA Style</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        body { margin: 0; overflow: hidden; background: #333; font-family: 'Courier New', Courier, monospace; touch-action: none; }
+        canvas { display: block; background: #555; }
+        #ui { position: absolute; top: 10px; left: 10px; color: #0f0; font-size: 18px; pointer-events: none; text-shadow: 2px 2px #000; }
+        .controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: space-around; }
+        .btn { width: 70px; height: 70px; background: rgba(0,0,0,0.6); border: 2px solid #0f0; border-radius: 50%; color: #0f0; display: flex; align-items: center; justify-content: center; font-size: 24px; user-select: none; }
+        .pedal { width: 60px; height: 90px; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="ui">SCORE: <span id="score">0</span> | FASE: <span id="fase">1</span></div>
+    <canvas id="game"></canvas>
+    
+    <div class="controls">
+        <div style="display:flex; gap:10px">
+            <div class="btn" id="left">◀</div>
+            <div class="btn" id="right">▶</div>
+        </div>
+        <div style="display:flex; gap:10px">
+            <div class="btn pedal" id="down" style="border-color:red; color:red">R</div>
+            <div class="btn pedal" id="up">GO</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let game = { score: 0, level: 1 };
+        let car = { x: 100, y: 100, w: 40, h: 20, angle: 0, speed: 0, accel: 0.15, friction: 0.96, turn: 0.06 };
+        let camera = { x: 0, y: 0 };
+        let peds = [], obs = [], slot = { x: 400, y: 400, w: 50, h: 30 };
+        const keys = {};
+
+        function spawnLevel() {
+            peds = []; obs = [];
+            // Spawn Pedestres
+            for(let i=0; i<5 + game.level; i++) {
+                peds.push({ x: Math.random()*2000, y: Math.random()*2000, angle: Math.random()*Math.PI*2, speed: 1 });
+            }
+            // Spawn Caixas/Obstáculos
+            for(let i=0; i<15 + game.level; i++) {
+                obs.push({ x: Math.random()*2000, y: Math.random()*2000, w: 30, h: 30 });
+            }
+            slot.x = 200 + Math.random()*1600;
+            slot.y = 200 + Math.random()*1600;
+        }
+
+        function setupBtn(id, key) {
+            const b = document.getElementById(id);
+            b.ontouchstart = (e) => { e.preventDefault(); keys[key] = true; };
+            b.ontouchend = (e) => { e.preventDefault(); keys[key] = false; };
+        }
+        setupBtn('up', 'w'); setupBtn('down', 's'); setupBtn('left', 'a'); setupBtn('right', 'd');
+
+        function update() {
+            if (keys['w']) car.speed += car.accel;
+            if (keys['s']) car.speed -= car.accel;
+            if (Math.abs(car.speed) > 0.2) {
+                const dir = car.speed > 0 ? 1 : -1;
+                if (keys['a']) car.angle -= car.turn * dir;
+                if (keys['d']) car.angle += car.turn * dir;
+            }
+            car.speed *= car.friction;
+            car.x += Math.cos(car.angle) * car.speed;
+            car.y += Math.sin(car.angle) * car.speed;
+
+            // IA Pedestres
+            peds.forEach(p => {
+                p.x += Math.cos(p.angle) * p.speed;
+                p.y += Math.sin(p.angle) * p.speed;
+                if(Math.random() > 0.98) p.angle += (Math.random()-0.5);
+                // Colisão Carro x Pedestre
+                if(Math.hypot(car.x - p.x, car.y - p.y) < 25) { 
+                    game.score -= 50; car.speed *= 0.5; p.x = -1000; // Pedestre some ao ser atingido
+                }
+            });
+
+            // Colisão Obstáculos
+            obs.forEach(o => {
+                if(car.x > o.x && car.x < o.x+o.w && car.y > o.y && car.y < o.y+o.h) {
+                    car.speed = -car.speed * 0.5; // Bate e volta
+                }
+            });
+
+            // Vitória
+            if(Math.hypot(car.x - slot.x, car.y - slot.y) < 30 && Math.abs(car.speed) < 0.2) {
+                game.level++; game.score += 200;
+                document.getElementById('score').innerText = game.score;
+                document.getElementById('fase').innerText = game.level;
+                spawnLevel();
+            }
+
+            camera.x = car.x - canvas.width/2;
+            camera.y = car.y - canvas.height/2;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+
+            // Chão (Asfalto Infinito aproximado)
+            ctx.fillStyle = "#444";
+            ctx.fillRect(camera.x, camera.y, canvas.width, canvas.height);
+
+            // Vaga
+            ctx.strokeStyle = "#0f0"; ctx.lineWidth = 3;
+            ctx.strokeRect(slot.x, slot.y, slot.w, slot.h);
+
+            // Obstáculos
+            ctx.fillStyle = "#855";
+            obs.forEach(o => ctx.fillRect(o.x, o.y, o.w, o.h));
+
+            // Pedestres (Círculos simples estilo GTA1/2)
+            ctx.fillStyle = "#f88";
+            peds.forEach(p => {
+                ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, 7); ctx.fill();
+            });
+
+            // Carro
+            ctx.save();
+            ctx.translate(car.x, car.y);
+            ctx.rotate(car.angle);
+            ctx.fillStyle = "blue";
+            ctx.fillRect(-car.w/2, -car.h/2, car.w, car.h);
+            ctx.fillStyle = "white"; // Faróis
+            ctx.fillRect(car.w/2-5, -car.h/2+2, 5, 4); ctx.fillRect(car.w/2-5, car.h/2-6, 5, 4);
+            ctx.restore();
+
+            ctx.restore();
+            update();
+            requestAnimationFrame(draw);
+        }
+
+        spawnLevel();
+        draw();
+    </script>
+</body>
+</html>
